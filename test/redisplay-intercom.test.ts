@@ -203,18 +203,19 @@ describe("buildIntercom", () => {
     assert.equal(view?.buttons.filter((button) => button.selected).length, 1);
   });
 
-  it("selects Off when the intercom is disabled", () => {
+  it("selects Off and still reflects the configured answer mode when the intercom is disabled", () => {
     const view = buildIntercom(
       satellite({
         voiceSwitches: [{ entityId: "switch.enabled", name: "  Intercom enabled  ", on: false }],
         settings: [answerSelect("select.answer", "Do not disturb")],
       }),
     );
+    assert.equal(view?.enabledOn, false);
     assert.deepEqual(buttons(view), [
       ["off", "Off", true, false, ""],
       ["ring", "Ring", false, false, "Ring"],
       ["answer", "Answer", false, false, "Answer automatically"],
-      ["dnd", "DND", false, false, "Do not disturb"],
+      ["dnd", "DND", true, false, "Do not disturb"],
     ]);
   });
 
@@ -374,10 +375,15 @@ describe("renderIntercom", () => {
       undefined,
       (_domain, _service, data, target) => selects.push([data.option, target.entity_id]),
     );
+    const modesRow = parent.querySelector(".rd-intercom-modes");
+    assert.equal(modesRow?.className, "rd-intercom-modes rd-intercom-modes-off");
     const modes = parent.querySelectorAll(".rd-intercom-mode");
+    assert.equal(modes[0]?.className.includes("rd-intercom-mode-on"), true);
+    assert.equal(modes[1]?.className.includes("rd-intercom-mode-on"), true);
     modes[1]?.click();
     assert.deepEqual(switches, [["turn_on", "switch.enabled"]]);
     assert.deepEqual(selects, [["Ring", "select.answer"]]);
+    assert.equal(modesRow?.className, "rd-intercom-modes");
     assert.equal(modes.filter((button) => button.getAttribute("aria-pressed") === "true").length, 1);
     assert.equal(modes[1]?.getAttribute("aria-pressed"), "true");
 
@@ -428,7 +434,28 @@ describe("renderIntercom", () => {
     assert.deepEqual(switches, []);
     modes[0]?.click();
     assert.deepEqual(switches, ["turn_off"]);
+    assert.equal(parent.querySelector(".rd-intercom-modes")?.className, "rd-intercom-modes rd-intercom-modes-off");
     assert.equal(modes[0]?.getAttribute("aria-pressed"), "true");
+  });
+
+  it("keeps the active answer mode highlighted in standby when turning intercom off", () => {
+    const view = buildIntercom(
+      satellite({
+        voiceSwitches: [{ entityId: "switch.enabled", name: "Intercom enabled", on: true }],
+        settings: [answerSelect("select.answer", "Ring")],
+      }),
+    );
+    const parent = host();
+    const switches: string[] = [];
+    render(parent, view, (_domain, service) => switches.push(service));
+    const modesRow = parent.querySelector(".rd-intercom-modes");
+    const modes = parent.querySelectorAll(".rd-intercom-mode");
+    assert.equal(modesRow?.className, "rd-intercom-modes");
+    modes[0]?.click();
+    assert.deepEqual(switches, ["turn_off"]);
+    assert.equal(modesRow?.className, "rd-intercom-modes rd-intercom-modes-off");
+    assert.equal(modes[0]?.getAttribute("aria-pressed"), "true");
+    assert.equal(modes[1]?.getAttribute("aria-pressed"), "true");
   });
 
   it("turns intercom on and applies the chosen mode once the answer select reappears", () => {
@@ -515,6 +542,7 @@ describe("intercomCss", () => {
       "rd-intercom-volume",
       "rd-intercom-speaker",
       "rd-intercom-modes",
+      "rd-intercom-modes-off",
       "rd-intercom-mode",
       "rd-intercom-mode-on",
     ]) {

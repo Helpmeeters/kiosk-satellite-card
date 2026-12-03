@@ -130,6 +130,29 @@ describe("buildCollapsedView", () => {
       ],
     );
 
+    const disabledModel = satellite({
+      voiceSwitches: [{ entityId: "switch.intercom_enabled", name: "Intercom enabled", on: false }],
+      voiceSelects: [
+        {
+          entityId: "select.intercom_answer_mode",
+          name: "Intercom answer mode",
+          options: ["Ring", "Answer automatically", "Do not disturb"],
+          value: "Answer automatically",
+        },
+      ],
+    });
+    const disabledCollapsed = buildCollapsedView(disabledModel, buildRedisplay(disabledModel, undefined, 1000));
+    assert.equal(disabledCollapsed.intercom.enabledOn, false);
+    assert.deepEqual(
+      disabledCollapsed.intercom.buttons.map((b) => [b.id, b.selected, b.disabled]),
+      [
+        ["off", true, false],
+        ["ring", false, false],
+        ["answer", true, false],
+        ["dnd", false, false],
+      ],
+    );
+
     const absent = buildCollapsedView(satellite(), buildRedisplay(satellite(), undefined, 1000));
     assert.deepEqual(
       absent.intercom.buttons.map((b) => [b.id, b.selected, b.disabled]),

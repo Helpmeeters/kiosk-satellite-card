@@ -51,7 +51,7 @@ export type IntercomSwitchChange = (
   service: "turn_on" | "turn_off",
   data: undefined,
   target: { entity_id: string },
-) => void;
+) => void | Promise<unknown>;
 
 export type IntercomVolumeChange = (entityId: string, value: number) => void;
 
@@ -148,6 +148,15 @@ export const intercomCss = `
   background: color-mix(in srgb, var(--primary-color) 22%, transparent);
   color: var(--primary-color);
 }
+.rd-intercom-mode-on[data-mode="off"] {
+  background: color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+  color: var(--primary-text-color);
+}
+.rd-intercom-modes-off .rd-intercom-mode-on:not([data-mode="off"]) {
+  background: color-mix(in srgb, var(--primary-color) 8%, transparent);
+  color: var(--primary-color);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary-color) 50%, transparent);
+}
 .rd-intercom-mode:focus-visible {
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
@@ -230,6 +239,10 @@ function paintIntercom(root: HTMLElement, view: IntercomView): void {
       if (readout) readout.textContent = "—";
     }
   }
+  const modesRow = root.querySelector(".rd-intercom-modes");
+  if (modesRow) {
+    modesRow.className = view.enabledOn === false ? "rd-intercom-modes rd-intercom-modes-off" : "rd-intercom-modes";
+  }
   const buttons = root.querySelectorAll(".rd-intercom-mode");
   for (const node of buttons) {
     const mode = node.getAttribute("data-mode");
@@ -250,7 +263,7 @@ function buildButtons(enabled: SwitchControl | undefined, answer: SelectControl 
   };
   const modes = MODES.map((mode): IntercomButtonView => {
     const option = matchedOption(answer, mode.match);
-    const selected = Boolean(enabled?.on && option && normalize(answer?.value ?? "") === mode.match);
+    const selected = Boolean(option && normalize(answer?.value ?? "") === mode.match);
     const disabled = !enabled || (enabled.on ? !answer || !option : Boolean(answer) && !option);
     return {
       id: mode.id,
@@ -344,12 +357,18 @@ function modeButton(parent: HTMLElement, row: HTMLElement, item: IntercomButtonV
     }
     if (!view.enabledId && (!view.answerId || !current.option)) return;
     paintPressed(row, current.id);
-    if (view.enabledId && view.enabledOn === false) {
-      onSwitch("switch", "turn_on", undefined, { entity_id: view.enabledId });
-    }
+    const turningOn =
+      view.enabledId && view.enabledOn === false
+        ? onSwitch("switch", "turn_on", undefined, { entity_id: view.enabledId })
+        : undefined;
     if (view.answerId && current.option) {
       pendingModeFor.delete(parent);
-      onSelect?.("select", "select_option", { option: current.option }, { entity_id: view.answerId });
+      const selectMode = () => onSelect?.("select", "select_option", { option: current.option! }, { entity_id: view.answerId! });
+      if (turningOn && typeof (turningOn as PromiseLike<unknown>).then === "function") {
+        void (turningOn as PromiseLike<unknown>).then(selectMode);
+      } else {
+        selectMode();
+      }
     } else {
       pendingModeFor.set(parent, current.id);
     }
@@ -358,9 +377,12 @@ function modeButton(parent: HTMLElement, row: HTMLElement, item: IntercomButtonV
 }
 
 function paintPressed(row: HTMLElement, id: string): void {
+  const isOff = id === "off";
+  row.className = isOff ? "rd-intercom-modes rd-intercom-modes-off" : "rd-intercom-modes";
   const buttons = row.querySelectorAll(".rd-intercom-mode");
   buttons.forEach((node) => {
-    const on = node.getAttribute("data-mode") === id;
+    const mode = node.getAttribute("data-mode");
+    const on = isOff ? mode === "off" || (mode !== "off" && node.className.includes("rd-intercom-mode-on")) : mode === id;
     node.className = on ? "rd-intercom-mode rd-intercom-mode-on" : "rd-intercom-mode";
     node.setAttribute("aria-pressed", on ? "true" : "false");
   });

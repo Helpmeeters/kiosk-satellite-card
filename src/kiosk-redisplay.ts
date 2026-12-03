@@ -130,6 +130,10 @@ const CSS = `
   display: block;
   color: var(--primary-text-color);
 }
+:host(:has(.rd-master-menu:not([hidden]), .rd-info-menu:not([hidden]), .rd-power-menu:not([hidden]))) {
+  position: relative;
+  z-index: 10;
+}
 *,
 *::before,
 *::after {
@@ -141,7 +145,7 @@ const CSS = `
 ha-card {
   position: relative;
   display: block;
-  overflow: hidden;
+  overflow: visible;
   background: var(--ha-card-background, var(--card-background-color));
   color: var(--primary-text-color);
 }
@@ -1031,6 +1035,15 @@ ha-card.is-collapsed .rd-ask {
 .mini-intercom-mode.is-on {
   background: var(--primary-color);
   color: var(--text-primary-color, #fff);
+}
+.mini-intercom-mode.is-on[data-mini-mode="off"] {
+  background: color-mix(in srgb, var(--primary-text-color) 22%, transparent);
+  color: var(--primary-text-color);
+}
+.mini-intercom.is-off .mini-intercom-mode.is-on:not([data-mini-mode="off"]) {
+  background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+  color: var(--primary-color);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary-color) 55%, transparent);
 }
 `;
 
@@ -2369,10 +2382,15 @@ export class KioskRedisplay extends HTMLElement {
     this.call("media_player", "volume_mute", { is_volume_muted: !this.view?.muted }, { entity_id: player });
   }
 
-  private call(domain: string, service: string, data?: Record<string, unknown>, target?: Record<string, unknown>): void {
+  private call(
+    domain: string,
+    service: string,
+    data?: Record<string, unknown>,
+    target?: Record<string, unknown>,
+  ): Promise<unknown> {
     const hass = this._hass;
-    if (!hass) return;
-    void hass.callService(domain, service, data, target).catch(() => undefined);
+    if (!hass) return Promise.resolve(undefined);
+    return Promise.resolve(hass.callService(domain, service, data, target)).catch(() => undefined);
   }
 
   private paintAlarms(): void {
@@ -2432,11 +2450,14 @@ export class KioskRedisplay extends HTMLElement {
     const listService = timerListService(this._hass?.services, stem);
     const cancelService = timerCancelService(this._hass?.services, stem);
     if (listService) {
+      const timersUnavailable =
+        model.timers.length > 0 &&
+        model.timers.every((line) => line.state === "unavailable" || line.state === "unknown");
       const listKey = JSON.stringify({
         device: this.deviceId,
         timers: model.timers.map((line) => [line.entityId, line.state]),
       });
-      if (listKey !== this.timerListKey) {
+      if (!timersUnavailable && listKey !== this.timerListKey) {
         this.timerListKey = listKey;
         this.runTimerList(listService);
       }
@@ -2503,7 +2524,7 @@ export class KioskRedisplay extends HTMLElement {
     const hass = this._hass;
     const device = this.deviceId;
     if (!hass || !device) return;
-    void hass.callService("esphome", listService, {}, undefined, true, true).then(
+    void hass.callService("esphome", listService, {}, undefined, false, true).then(
       (result) => {
         if (this.deviceId !== device) return;
         this.timerList = timerListFromPayload(result, this.timerList);
@@ -3018,6 +3039,7 @@ export class KioskRedisplay extends HTMLElement {
 
     const intercomTile = this.piece("mini-intercom");
     if (intercomTile) {
+      intercomTile.classList.toggle("is-off", intercom.enabledOn === false);
       for (const node of intercomTile.querySelectorAll(".mini-intercom-mode")) {
         if (!(node instanceof HTMLButtonElement)) continue;
         const mode = node.dataset.miniMode;
@@ -3319,12 +3341,19 @@ export class KioskRedisplay extends HTMLElement {
     }
     if (!view.enabledId && (!view.answerId || !current.option)) return;
     this.paintMiniIntercomPressed(current.id);
-    if (view.enabledId && view.enabledOn === false) {
-      this.call("switch", "turn_on", undefined, { entity_id: view.enabledId });
-    }
+    const turningOn =
+      view.enabledId && view.enabledOn === false
+        ? this.call("switch", "turn_on", undefined, { entity_id: view.enabledId })
+        : undefined;
     if (view.answerId && current.option) {
       this.pendingMiniIntercomMode = undefined;
-      this.call("select", "select_option", { option: current.option }, { entity_id: view.answerId });
+      const selectMode = () =>
+        this.call("select", "select_option", { option: current.option }, { entity_id: view.answerId });
+      if (turningOn) {
+        void turningOn.then(selectMode);
+      } else {
+        void selectMode();
+      }
     } else {
       this.pendingMiniIntercomMode = current.id;
     }
@@ -3333,9 +3362,12 @@ export class KioskRedisplay extends HTMLElement {
   private paintMiniIntercomPressed(id: IntercomModeId): void {
     const tile = this.piece("mini-intercom");
     if (!tile) return;
+    const isOff = id === "off";
+    tile.classList.toggle("is-off", isOff);
     for (const node of tile.querySelectorAll(".mini-intercom-mode")) {
       if (!(node instanceof HTMLButtonElement)) continue;
-      const on = node.dataset.miniMode === id;
+      const mode = node.dataset.miniMode;
+      const on = isOff ? mode === "off" || (mode !== "off" && node.classList.contains("is-on")) : mode === id;
       node.classList.toggle("is-on", on);
       node.setAttribute("aria-pressed", on ? "true" : "false");
     }

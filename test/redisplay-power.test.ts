@@ -151,10 +151,11 @@ describe("powerCss", () => {
   });
 
   it("paints the menu and its rows with the opaque card surface", () => {
-    const surface = "var(--card-background-color, var(--primary-background-color, var(--ha-card-background)))";
+    const surface = "var(--primary-background-color, var(--card-background-color, var(--ha-card-background, #1c1c1c)))";
     const menu = powerCss.slice(powerCss.indexOf(".rd-power-menu {"), powerCss.indexOf(".rd-power-item {"));
     const item = powerCss.slice(powerCss.indexOf(".rd-power-item {"), powerCss.indexOf(".rd-power-item:hover"));
-    assert.equal(menu.includes(`background: ${surface}`), true);
+    assert.equal(menu.includes(`background-color: ${surface}`), true);
+    assert.equal(menu.includes("background-image: linear-gradient("), true);
     assert.equal(menu.includes("--ha-card-background, var(--card-background-color"), false);
     assert.equal(item.includes(`background: ${surface}`), true);
     assert.equal(item.includes("transparent"), false);
