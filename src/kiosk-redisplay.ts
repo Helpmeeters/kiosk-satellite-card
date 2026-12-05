@@ -36,6 +36,22 @@ import {
   type RedisplayAlarmList,
 } from "./redisplay-alarms";
 import { agentCss, agentHasPanel, buildAgent, renderAgent } from "./redisplay-agent";
+import {
+  buildSpeakerId,
+  createEnrollmentTracker,
+  enrollmentStopCall,
+  headerSpeakerBadge,
+  markEnrollmentStartFailed,
+  markEnrollmentStarted,
+  markEnrollmentStopped,
+  renderSpeakerId,
+  runCalibration,
+  runStartEnrollment,
+  samplesSetCall,
+  speakerIdCss,
+  stepEnrollmentTracker,
+  type EnrollmentTrackerState,
+} from "./redisplay-speaker-id";
 import { buildDevice, deviceCss, renderDevice } from "./redisplay-device";
 import { buildPower, powerCss, renderPower } from "./redisplay-power";
 import { buildIntercom, intercomCss, renderIntercom, type IntercomModeId } from "./redisplay-intercom";
@@ -441,7 +457,39 @@ button.text {
   flex: 0 0 auto;
 }
 .title-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+}
+.rd-header-speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 150px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  color: var(--secondary-text-color);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.rd-header-speaker svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  display: block;
+}
+.rd-header-speaker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-header-speaker.is-probable {
+  font-style: italic;
 }
 .title-power {
   flex: 0 0 auto;
@@ -501,10 +549,16 @@ button.text {
 .panel .rd-timers,
 .panel .rd-intercom,
 .panel .rd-agent,
+.panel .rd-speaker-id,
 .panel .rd-device {
   margin: 0;
   padding: 0;
   border-top: 0;
+}
+[data-part="agent-host"]:not([hidden]):not(:empty) + [data-part="speaker-id-host"]:not([hidden]) {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
 }
 .tabs {
   display: grid;
@@ -1013,6 +1067,7 @@ const ICONS = {
   heart: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
   libraryAdd: "M19 11h-4v4h-2v-4H9V9h4V5h2v4h4m1-7H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6z",
   libraryIn: "M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 5h-3v5.5a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1 2.5-2.5c.57 0 1.08.19 1.5.51V5h4v2zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6z",
+  person: "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
 };
 
 const TABS = [
@@ -1144,6 +1199,12 @@ export class KioskRedisplay extends HTMLElement {
   private trackUri?: string;
   private libraryFetchToken = 0;
   private massQueueConfigEntryId?: string;
+  private speakerIdSelectedPerson?: string;
+  private speakerIdStarting = false;
+  private speakerIdEnrollmentError?: string;
+  private speakerIdTracker: EnrollmentTrackerState = createEnrollmentTracker();
+  private speakerIdStartToken = 0;
+  private speakerIdCalibrateToken = 0;
   /** Device whose saved tab has already been requested. */
   private tabLoadKey?: string;
   /** The user picked a tab after this card was bound, so a late read must not overwrite it. */
@@ -1222,6 +1283,9 @@ export class KioskRedisplay extends HTMLElement {
     this.libraryState = "idle";
     this.libraryPop = false;
     this.libraryFetchToken += 1;
+    this.speakerIdStarting = false;
+    this.speakerIdStartToken += 1;
+    this.speakerIdCalibrateToken += 1;
     this.dragId = undefined;
   }
 
@@ -1261,6 +1325,12 @@ export class KioskRedisplay extends HTMLElement {
       this.askBusy = false;
       this.askOpen = this.readAskOpenState(this.deviceId);
       this.askConversationId = undefined;
+      this.speakerIdSelectedPerson = undefined;
+      this.speakerIdStarting = false;
+      this.speakerIdEnrollmentError = undefined;
+      this.speakerIdTracker = createEnrollmentTracker();
+      this.speakerIdStartToken += 1;
+      this.speakerIdCalibrateToken += 1;
       this.clearAskReply();
       this.paintAskBusy();
     }
@@ -1292,7 +1362,8 @@ export class KioskRedisplay extends HTMLElement {
     this.paintAlarms();
     this.paintTimers();
     this.paintIntercom();
-    this.paintAgent();
+    const hasSpeakerId = this.paintSpeakerId();
+    this.paintAgent(hasSpeakerId);
     this.paintDevice();
     this.paintBattery();
     this.paintPower();
@@ -1325,7 +1396,7 @@ export class KioskRedisplay extends HTMLElement {
     const root = this.shadowRoot;
     if (!root || root.querySelector("ha-card")) return;
     const style = document.createElement("style");
-    style.textContent = CSS + redisplayAlarmsCss + timersCss + intercomCss + agentCss + deviceCss + powerCss;
+    style.textContent = CSS + redisplayAlarmsCss + timersCss + intercomCss + agentCss + speakerIdCss + deviceCss + powerCss;
     const card = document.createElement("ha-card");
     card.dataset.card = "kiosk-satellite-card";
     card.dataset.release = KioskRedisplay.releaseMarker;
@@ -1346,7 +1417,16 @@ export class KioskRedisplay extends HTMLElement {
     const name = document.createElement("h2");
     name.className = "name";
     name.dataset.part = "name";
-    copy.append(name);
+    const speakerBadge = document.createElement("span");
+    speakerBadge.className = "rd-header-speaker";
+    speakerBadge.dataset.part = "speaker-badge";
+    speakerBadge.hidden = true;
+    speakerBadge.append(icon(ICONS.person));
+    const speakerBadgeLabel = document.createElement("span");
+    speakerBadgeLabel.className = "rd-header-speaker-label";
+    speakerBadgeLabel.dataset.part = "speaker-badge-label";
+    speakerBadge.append(speakerBadgeLabel);
+    copy.append(name, speakerBadge);
     const tools = document.createElement("div");
     tools.className = "title-tools";
     const battery = document.createElement("div");
@@ -1380,6 +1460,13 @@ export class KioskRedisplay extends HTMLElement {
         timers.dataset.part = "timers-host";
         columns.append(alarms, timers);
         panel.append(columns);
+      } else if (tab.id === "agent") {
+        const agent = document.createElement("div");
+        agent.dataset.part = "agent-host";
+        const speakerId = document.createElement("div");
+        speakerId.dataset.part = "speaker-id-host";
+        speakerId.hidden = true;
+        panel.append(agent, speakerId);
       }
       panels.append(panel);
     }
@@ -1567,6 +1654,11 @@ export class KioskRedisplay extends HTMLElement {
       if (tab.id === "alarms") {
         this.piece("alarms-host")?.replaceChildren();
         this.piece("timers-host")?.replaceChildren();
+        continue;
+      }
+      if (tab.id === "agent") {
+        this.piece("agent-host")?.replaceChildren();
+        this.piece("speaker-id-host")?.replaceChildren();
         continue;
       }
       this.piece(`panel-${tab.id}`)?.replaceChildren();
@@ -2452,18 +2544,28 @@ export class KioskRedisplay extends HTMLElement {
     );
   }
 
-  private paintAgent(): void {
-    const host = this.piece("panel-agent");
+  private paintAgent(hasSpeakerId: boolean): void {
+    const host = this.piece("agent-host");
     const model = this.model;
     if (!host || !model) return;
     const view = buildAgent(model);
     if (!view || !agentHasPanel(view)) {
+      if (hasSpeakerId) {
+        if (this.agentKey !== "hidden") {
+          this.agentKey = "hidden";
+          host.replaceChildren();
+        }
+        host.hidden = true;
+        return;
+      }
+      host.hidden = false;
       if (this.agentKey !== "") {
         this.agentKey = "";
         host.replaceChildren(this.quiet("No voice agent settings"));
       }
       return;
     }
+    host.hidden = false;
     this.agentKey = "view";
     renderAgent(
       host,
@@ -2480,6 +2582,141 @@ export class KioskRedisplay extends HTMLElement {
         },
       },
     );
+  }
+
+  private paintSpeakerId(): boolean {
+    const host = this.piece("speaker-id-host");
+    const badge = this.piece("speaker-badge");
+    const model = this.model;
+    const states = this._hass?.states ?? {};
+    if (!host || !model) return false;
+
+    let view = buildSpeakerId({
+      states,
+      assistEntityId: model.assistEntityId,
+      deviceName: model.name,
+      selectedPerson: this.speakerIdSelectedPerson,
+      starting: this.speakerIdStarting,
+      calibrating: this.speakerIdTracker.calibrating,
+      calibrationError: this.speakerIdTracker.calibrationError,
+      enrollmentError: this.speakerIdEnrollmentError,
+    });
+
+    if (!view) {
+      if (badge) badge.hidden = true;
+      host.hidden = true;
+      this.speakerIdTracker = createEnrollmentTracker();
+      renderSpeakerId(host, undefined, {
+        onStartEnrollment: () => undefined,
+        onStopEnrollment: () => undefined,
+      });
+      return false;
+    }
+
+    const { next, shouldCalibrate } = stepEnrollmentTracker(this.speakerIdTracker, view.enrollment);
+    this.speakerIdTracker = next;
+    if (shouldCalibrate) {
+      this.triggerSpeakerIdCalibration();
+      view = buildSpeakerId({
+        states,
+        assistEntityId: model.assistEntityId,
+        deviceName: model.name,
+        selectedPerson: this.speakerIdSelectedPerson,
+        starting: this.speakerIdStarting,
+        calibrating: this.speakerIdTracker.calibrating,
+        calibrationError: this.speakerIdTracker.calibrationError,
+        enrollmentError: this.speakerIdEnrollmentError,
+      });
+      if (!view) return false;
+    }
+
+    if (badge) {
+      const headerBadge = headerSpeakerBadge(view);
+      badge.hidden = !headerBadge;
+      if (headerBadge) {
+        badge.classList.toggle("is-probable", headerBadge.probable);
+        badge.title = headerBadge.title;
+        this.setText("speaker-badge-label", headerBadge.label);
+      }
+    }
+
+    host.hidden = false;
+    renderSpeakerId(host, view, {
+      onSelectPerson: (person) => {
+        this.speakerIdSelectedPerson = person;
+        this.speakerIdEnrollmentError = undefined;
+        this.paintSpeakerId();
+      },
+      onChangeSamples: (value) => {
+        const call = samplesSetCall(value);
+        this.call(call.domain, call.service, call.data, call.target);
+      },
+      onStartEnrollment: (person, satelliteOption) => {
+        this.startSpeakerIdEnrollment(person, satelliteOption);
+      },
+      onStopEnrollment: () => {
+        this.stopSpeakerIdEnrollment();
+      },
+    });
+    return true;
+  }
+
+  private startSpeakerIdEnrollment(person: string, satelliteOption: string): void {
+    const hass = this._hass;
+    if (!hass || this.speakerIdStarting) return;
+    const token = ++this.speakerIdStartToken;
+    const bound = this.boundDevice;
+    this.speakerIdSelectedPerson = person;
+    this.speakerIdStarting = true;
+    this.speakerIdEnrollmentError = undefined;
+    this.speakerIdTracker = markEnrollmentStarted(this.speakerIdTracker);
+    this.paintSpeakerId();
+    void runStartEnrollment(
+      (domain, service, data, target) => hass.callService(domain, service, data, target, true),
+      person,
+      satelliteOption,
+    )
+      .then(() => {
+        if (!this.isConnected || this.boundDevice !== bound || this.speakerIdStartToken !== token) return;
+        this.speakerIdStarting = false;
+        this.paintSpeakerId();
+      })
+      .catch((error: unknown) => {
+        if (!this.isConnected || this.boundDevice !== bound || this.speakerIdStartToken !== token) return;
+        this.speakerIdStarting = false;
+        this.speakerIdTracker = markEnrollmentStartFailed(this.speakerIdTracker);
+        this.speakerIdEnrollmentError =
+          error && typeof error === "object" && "message" in error && typeof (error as { message?: unknown }).message === "string"
+            ? (error as { message: string }).message
+            : "Could not start enrollment";
+        this.paintSpeakerId();
+      });
+  }
+
+  private stopSpeakerIdEnrollment(): void {
+    const hass = this._hass;
+    if (!hass) return;
+    this.speakerIdTracker = markEnrollmentStopped(this.speakerIdTracker);
+    const call = enrollmentStopCall();
+    this.call(call.domain, call.service, call.data, call.target);
+  }
+
+  private triggerSpeakerIdCalibration(): void {
+    const hass = this._hass;
+    if (!hass) return;
+    const token = ++this.speakerIdCalibrateToken;
+    const bound = this.boundDevice;
+    void runCalibration((domain, service, data, target) => hass.callService(domain, service, data, target, true))
+      .then(() => {
+        if (!this.isConnected || this.boundDevice !== bound || this.speakerIdCalibrateToken !== token) return;
+        this.speakerIdTracker = { ...this.speakerIdTracker, calibrating: false, calibrationError: undefined };
+        this.paintSpeakerId();
+      })
+      .catch(() => {
+        if (!this.isConnected || this.boundDevice !== bound || this.speakerIdCalibrateToken !== token) return;
+        this.speakerIdTracker = { ...this.speakerIdTracker, calibrating: false, calibrationError: "Calibration failed" };
+        this.paintSpeakerId();
+      });
   }
 
   private paintDevice(): void {
