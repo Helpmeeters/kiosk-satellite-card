@@ -16,7 +16,7 @@ A [Home Assistant Marketplace](https://www.home-assistant.io/integrations/market
 - **Now Playing** — Album art, track info, live progress bar, media volume slider, playback controls, and favorite button.
 - **Alarms & Timers** — Side-by-side alarms and timers with inline creation, snooze, stop, and timer mute.
 - **Intercom** — Dedicated intercom volume and one-tap mode switching (**Off**, **Ring**, **Answer**, **DND**).
-- **Voice Agent** — Configure wake words, assistants, sensitivity, finished-speaking detection, chimes, and noise gate.
+- **Voice Agent** — Configure wake words, assistants, sensitivity, finished-speaking detection, chimes, and noise gate. When [Assist Speaker ID](https://github.com/witold-gren/home-assistant-assist-speaker-id) is installed, also displays the most recent speaker, voiceprint enrollment controls for this satellite, and automatic calibration status.
 - **Header Quick Controls** — Master volume popup, mic mute toggle, battery status, firmware update indicator with diagnostics, and device power/admin menu.
 
 ## Panels
