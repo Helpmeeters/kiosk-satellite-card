@@ -68,6 +68,10 @@ class El {
     for (const listener of this.listeners.get("change") ?? []) listener();
   }
 
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener();
+  }
+
   querySelector(selector: string): El | null {
     return this.querySelectorAll(selector)[0] ?? null;
   }
@@ -518,6 +522,52 @@ describe("renderIntercom", () => {
     assert.equal(slider.value, "60");
     assert.equal(parent.querySelector(".rd-intercom-volume-value")?.textContent, "60%");
   });
+
+  it("holds intercom volume across hass updates during drag, pointerup-to-change, and commit round-trip", () => {
+    const commits: Array<[string, number]> = [];
+    const parent = host();
+    const makeView = (value: number) =>
+      buildIntercom(
+        satellite({
+          voiceSwitches: [{ entityId: "switch.enabled", name: "Intercom enabled", on: true }],
+          volumes: [{ entityId: "number.intercom_volume", name: "Intercom volume", min: 0, max: 100, step: 5, value }],
+        }),
+      );
+    const onVolume = (entityId: string, value: number) => commits.push([entityId, value]);
+    render(parent, makeView(60), () => undefined, onVolume);
+    const slider = parent.querySelector(".rd-intercom-slider");
+    const readout = parent.querySelector(".rd-intercom-volume-value");
+    assert.ok(slider && readout);
+    assert.equal(slider.value, "60");
+
+    slider.dispatch("pointerdown");
+    slider.value = "85";
+    slider.dispatch("input");
+    assert.equal(readout.textContent, "85%");
+
+    // Stale hass update mid-drag must not revert slider
+    render(parent, makeView(60), () => undefined, onVolume);
+    assert.equal(slider.value, "85");
+    assert.equal(readout.textContent, "85%");
+
+    // Stale hass update between pointerup and change must not revert slider
+    slider.dispatch("pointerup");
+    render(parent, makeView(60), () => undefined, onVolume);
+    assert.equal(slider.value, "85");
+
+    // Change commits 85 and holds while HA round-trips
+    slider.change();
+    assert.deepEqual(commits, [["number.intercom_volume", 85]]);
+    render(parent, makeView(60), () => undefined, onVolume);
+    assert.equal(slider.value, "85");
+
+    // Once HA catches up, subsequent external updates apply normally
+    render(parent, makeView(85), () => undefined, onVolume);
+    assert.equal(slider.value, "85");
+    render(parent, makeView(50), () => undefined, onVolume);
+    assert.equal(slider.value, "50");
+    assert.equal(readout.textContent, "50%");
+  });
 });
 
 describe("intercomCss", () => {
@@ -531,6 +581,7 @@ describe("intercomCss", () => {
       assert.match(selector.trim(), /^\.rd-intercom/);
     }
     assert.match(intercomCss, /\.rd-intercom-modes\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(intercomCss, /\.rd-intercom-slider\s*\{[^}]*touch-action:\s*none/);
     assert.match(intercomCss, /\.rd-intercom-modes\s*\{[^}]*min-height:\s*112px/);
     assert.match(intercomCss, /\.rd-intercom-mode:disabled\s*\{[^}]*cursor:\s*default;/);
     assert.match(intercomCss, /\.rd-intercom-mode:disabled\s*\{[^}]*opacity:\s*0\.45;/);

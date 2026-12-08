@@ -1,5 +1,5 @@
 import type { SatelliteModel, SwitchControl, VolumeControl } from "./model";
-import { formatVolumeReadout, speakerMark } from "./redisplay";
+import { formatVolumeReadout, SliderGuard, speakerMark, wireSliderGuard } from "./redisplay";
 
 export interface AgentSelectView {
   entityId: string;
@@ -73,6 +73,16 @@ const ROWS: ReadonlyArray<{ names: readonly string[]; single: boolean }> = [
 
 const handlers = new WeakMap<HTMLElement, AgentHandlers>();
 const layouts = new WeakMap<HTMLElement, string>();
+const sliderGuards = new WeakMap<HTMLInputElement, SliderGuard>();
+
+function sliderGuardFor(slider: HTMLInputElement): SliderGuard {
+  let guard = sliderGuards.get(slider);
+  if (!guard) {
+    guard = new SliderGuard();
+    sliderGuards.set(slider, guard);
+  }
+  return guard;
+}
 
 /**
  * Wake word, wake word 2, assistant, assistant 2, finished speaking detection,
@@ -195,6 +205,7 @@ export const agentCss = `
 .rd-agent-slider {
   width: 100%;
   accent-color: var(--primary-color);
+  touch-action: none;
 }
 .rd-agent-volume-value {
   min-width: 3.2em;
@@ -525,14 +536,19 @@ function createVolume(parent: HTMLElement, volume: AgentVolumeView): HTMLElement
   slider.dataset.entity = volume.entityId;
   slider.setAttribute("data-entity", volume.entityId);
   slider.setAttribute("aria-label", "Assistant volume");
+  const guard = sliderGuardFor(slider);
+  wireSliderGuard(slider, guard);
   const readout = text("span", "rd-agent-volume-value", "");
   slider.addEventListener("input", () => {
     readout.textContent = formatVolumeReadout(Number(slider.value), numberAttr(slider.max, volume.max));
   });
   slider.addEventListener("change", () => {
+    const value = Number(slider.value);
+    guard.commit(value);
+    readout.textContent = formatVolumeReadout(value, numberAttr(slider.max, volume.max));
     const entityId = slider.dataset.entity;
     if (!entityId) return;
-    handlers.get(parent)?.onVolume?.(entityId, Number(slider.value));
+    handlers.get(parent)?.onVolume?.(entityId, value);
   });
   row.append(label, slider, readout);
   return row;
@@ -542,7 +558,11 @@ function paintVolume(section: HTMLElement, volume: AgentVolumeView): void {
   const slider = findClass(section, "rd-agent-slider");
   if (!slider || !("value" in slider)) return;
   const input = slider as HTMLInputElement;
-  if (isOpen(input)) return;
+  const guard = sliderGuardFor(input);
+  if (input.dataset.entity && input.dataset.entity !== volume.entityId) {
+    guard.reset();
+  }
+  if (guard.shouldHold(volume.value)) return;
   input.min = String(volume.min);
   input.max = String(volume.max);
   input.step = String(volume.step);

@@ -1,14 +1,12 @@
 # Helpmeet: Kiosk Satellite Card
 
-[![Home Assistant Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Custom-41BDF5.svg?style=flat-square)](https://github.com/Helpmeeters/kiosk-satellite-card)
-[![GitHub Release](https://img.shields.io/github/v/release/Helpmeeters/kiosk-satellite-card?style=flat-square)](https://github.com/Helpmeeters/kiosk-satellite-card/releases)
-[![License: MIT](https://img.shields.io/github/license/Helpmeeters/kiosk-satellite-card?style=flat-square)](LICENSE)
+![Home Assistant Marketplace / HACS](https://img.shields.io/badge/Marketplace%20%2F%20HACS-Custom-41BDF5.svg?style=flat-square)
+![GitHub Release](https://img.shields.io/github/v/release/Helpmeeters/kiosk-satellite-card?style=flat-square)
+![License: MIT](https://img.shields.io/github/license/Helpmeeters/kiosk-satellite-card?style=flat-square)
 
-A [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) / [HACS](https://hacs.xyz/) Lovelace card for managing an audio-only **Kiosk Satellite** in Home Assistant — bringing together media playback, alarms and timers, intercom, and voice assistant controls in one compact, tabbed interface.
+A [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) / [HACS](https://hacs.xyz/) Lovelace card for managing an audio-only **Kiosk Satellite** in Home Assistant. Media playback, alarms and timers, intercom, and voice assistant controls are all in one compact, tabbed interface.
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/collapsed-ask.png" alt="Kiosk Satellite Card — Compact view with Ask bar open" width="460" />
-</p>
+![Kiosk Satellite Card — Compact view with Ask bar open](https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/collapsed-ask.png)
 
 ## Features
 
@@ -21,34 +19,16 @@ A [Home Assistant Marketplace](https://www.home-assistant.io/integrations/market
 
 ## Panels
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <strong>Now Playing</strong><br />
-      <img src="https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/now-playing.png" alt="Now Playing panel" />
-    </td>
-    <td align="center" width="50%">
-      <strong>Alarms &amp; Timers</strong><br />
-      <img src="https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/alarms-timers.png" alt="Alarms & Timers panel" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <strong>Intercom</strong><br />
-      <img src="https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/intercom.png" alt="Intercom panel" />
-    </td>
-    <td align="center" width="50%">
-      <strong>Voice Agent</strong><br />
-      <img src="https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/voice-agent.png" alt="Voice Agent panel" />
-    </td>
-  </tr>
-</table>
+|                                                                                                                                           |                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Now Playing** ![Now Playing panel](https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/now-playing.png) | **Alarms & Timers** ![Alarms & Timers panel](https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/alarms-timers.png) |
+| **Intercom** ![Intercom panel](https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/intercom.png)          | **Voice Agent** ![Voice Agent panel](https://raw.githubusercontent.com/Helpmeeters/kiosk-satellite-card/main/docs/images/voice-agent.png)           |
 
 ## Installation
 
 ### Marketplace / HACS (Recommended)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Helpmeeters&repository=kiosk-satellite-card&category=plugin)
+![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)
 
 *(This link opens **Marketplace** on Home Assistant 2026.11+ and **HACS** on earlier versions.)*
 
@@ -66,6 +46,14 @@ A [Home Assistant Marketplace](https://www.home-assistant.io/integrations/market
 3. Enter `https://github.com/Helpmeeters/kiosk-satellite-card` and select **Dashboard** (or **Lovelace**) as the category.
 4. Click **Add**, then search for **Helpmeet: Kiosk Satellite Card** and click **Download**.
 5. Refresh your browser when prompted.
+
+### Manual Installation
+
+1. Download `kiosk-satellite-card.js` from the [latest release](https://github.com/Helpmeeters/kiosk-satellite-card/releases/latest).
+2. Copy it to `/config/www/kiosk-satellite-card.js`.
+3. In Home Assistant, go to **Settings → Dashboards → Resources**, click **Add Resource**, and enter:
+   - **URL**: `/local/kiosk-satellite-card.js`
+   - **Resource type**: `JavaScript Module`
 
 ## Configuration
 

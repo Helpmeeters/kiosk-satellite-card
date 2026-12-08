@@ -155,6 +155,7 @@ describe("powerCss", () => {
     const menu = powerCss.slice(powerCss.indexOf(".rd-power-menu {"), powerCss.indexOf(".rd-power-item {"));
     const item = powerCss.slice(powerCss.indexOf(".rd-power-item {"), powerCss.indexOf(".rd-power-item:hover"));
     assert.equal(menu.includes(`background-color: ${surface}`), true);
+    assert.equal(menu.includes(`background-color: rgb(from ${surface} r g b / 1)`), true);
     assert.equal(menu.includes("background-image: linear-gradient("), true);
     assert.equal(menu.includes("--ha-card-background, var(--card-background-color"), false);
     assert.equal(item.includes(`background: ${surface}`), true);

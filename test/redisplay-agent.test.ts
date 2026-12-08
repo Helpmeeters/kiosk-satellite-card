@@ -84,6 +84,10 @@ class DomNode {
     for (const listener of this.listeners.get("change") ?? []) listener();
   }
 
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener();
+  }
+
   click(): void {
     for (const listener of this.listeners.get("click") ?? []) listener();
   }
@@ -322,6 +326,7 @@ describe("agentCss", () => {
     assert.match(agentCss, /\.rd-agent-row-single\s*\{[^}]*grid-template-columns:\s*1fr/);
     assert.match(agentCss, /\.rd-agent-row-aside\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto/);
     assert.match(agentCss, /\.rd-agent-select\s*\{[^}]*font-size:\s*1\.15rem/);
+    assert.match(agentCss, /\.rd-agent-slider\s*\{[^}]*touch-action:\s*none/);
     for (const token of ["--primary-text-color", "--secondary-text-color", "--primary-color", "--divider-color"]) {
       assert.equal(agentCss.includes(`var(${token})`), true);
     }
@@ -745,5 +750,52 @@ describe("renderAgent", () => {
     assert.equal(switchByLabel(parent, "Chimes")?.getAttribute("aria-checked"), "false");
     assert.equal(switchByLabel(parent, "Noise gate")?.getAttribute("aria-checked"), "true");
     assert.equal(textOf(parent).includes("Mute"), false);
+  });
+
+  it("holds assistant volume across hass updates during drag, pointerup-to-change, and commit round-trip without focus", () => {
+    const commits: Array<[string, number]> = [];
+    const parent = new DomNode("div");
+    const makeView = (value: number) =>
+      buildAgent(
+        satellite({
+          volumes: [{ entityId: "number.assistant", name: "Assistant volume", min: 0, max: 100, step: 5, value }],
+        }),
+      );
+    const extra = { onVolume: (entityId: string, value: number) => commits.push([entityId, value]) };
+    renderAgent(parent as unknown as HTMLElement, makeView(40), () => undefined, extra);
+    const slider = parent.querySelector(".rd-agent-slider");
+    const readout = parent.querySelector(".rd-agent-volume-value");
+    assert.ok(slider && readout);
+    assert.equal(slider.value, "40");
+    assert.equal(agentDocument.activeElement, null);
+
+    // Drag without focusing (Safari/WebKit behavior)
+    slider.dispatch("pointerdown");
+    slider.value = "75";
+    slider.dispatch("input");
+    assert.equal(readout.textContent, "75%");
+
+    // Stale hass update mid-drag must not revert slider
+    renderAgent(parent as unknown as HTMLElement, makeView(40), () => undefined, extra);
+    assert.equal(slider.value, "75");
+    assert.equal(readout.textContent, "75%");
+
+    // Stale hass update between pointerup and change must not revert slider
+    slider.dispatch("pointerup");
+    renderAgent(parent as unknown as HTMLElement, makeView(40), () => undefined, extra);
+    assert.equal(slider.value, "75");
+
+    // Change commits 75 and holds while HA round-trips
+    slider.change();
+    assert.deepEqual(commits, [["number.assistant", 75]]);
+    renderAgent(parent as unknown as HTMLElement, makeView(40), () => undefined, extra);
+    assert.equal(slider.value, "75");
+
+    // Once HA reports 75, subsequent external updates apply normally
+    renderAgent(parent as unknown as HTMLElement, makeView(75), () => undefined, extra);
+    assert.equal(slider.value, "75");
+    renderAgent(parent as unknown as HTMLElement, makeView(60), () => undefined, extra);
+    assert.equal(slider.value, "60");
+    assert.equal(readout.textContent, "60%");
   });
 });

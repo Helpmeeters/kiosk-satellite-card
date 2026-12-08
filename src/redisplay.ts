@@ -385,6 +385,128 @@ export function speakerMark(className: string): HTMLElement {
   return svgIcon(SPEAKER_PATH, className);
 }
 
+export const SLIDER_POINTER_UP_GRACE_MS = 350;
+export const SLIDER_COMMIT_HOLD_MS = 2500;
+
+/**
+ * Guards a range `<input>` against stale Home Assistant state updates
+ * during a pointer drag, in the gap between `pointerup` and `change`,
+ * and while a committed value round-trips through HA / ESPHome.
+ */
+export class SliderGuard {
+  private dragging = false;
+  private pointerUpUntil = 0;
+  private pending?: { value: number; expiresAt: number };
+
+  constructor(private readonly now: () => number = () => Date.now()) {}
+
+  beginPointer(): void {
+    this.dragging = true;
+    this.pointerUpUntil = 0;
+    this.pending = undefined;
+  }
+
+  /**
+   * Release the active drag without immediately unblocking external paints:
+   * browsers fire `pointerup` before `change`, so a brief grace window
+   * keeps a concurrent `hass` update from reverting `slider.value` before
+   * `change` reads and commits it.
+   */
+  endPointer(graceMs = SLIDER_POINTER_UP_GRACE_MS): void {
+    if (!this.dragging) return;
+    this.dragging = false;
+    this.pointerUpUntil = this.now() + graceMs;
+  }
+
+  cancelPointer(): void {
+    if (!this.dragging) return;
+    this.dragging = false;
+    this.pointerUpUntil = 0;
+  }
+
+  commit(value: number, holdMs = SLIDER_COMMIT_HOLD_MS): void {
+    this.dragging = false;
+    this.pointerUpUntil = 0;
+    if (!Number.isFinite(value)) {
+      this.pending = undefined;
+      return;
+    }
+    this.pending = { value, expiresAt: this.now() + holdMs };
+  }
+
+  reset(): void {
+    this.dragging = false;
+    this.pointerUpUntil = 0;
+    this.pending = undefined;
+  }
+
+  shouldHold(incoming: number | null): boolean {
+    if (this.dragging) return true;
+    const now = this.now();
+    if (this.pointerUpUntil > 0) {
+      if (now < this.pointerUpUntil) return true;
+      this.pointerUpUntil = 0;
+    }
+    if (this.pending) {
+      if (now >= this.pending.expiresAt) {
+        this.pending = undefined;
+        return false;
+      }
+      if (incoming !== null && Math.abs(incoming - this.pending.value) <= 1e-6) {
+        this.pending = undefined;
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
+}
+
+/**
+ * Wires pointerdown/pointerup/pointercancel onto a range input (with a
+ * window-level fallback when releasing outside the element) so the guard
+ * tracks drags reliably across WebKit/Safari and touch devices.
+ */
+export function wireSliderGuard(slider: HTMLElement, guard: SliderGuard): void {
+  const win =
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function" &&
+    typeof window.removeEventListener === "function"
+      ? window
+      : undefined;
+  let detachWindow: (() => void) | undefined;
+  const clearWindow = (): void => {
+    detachWindow?.();
+    detachWindow = undefined;
+  };
+  slider.addEventListener("pointerdown", () => {
+    guard.beginPointer();
+    if (!win || detachWindow) return;
+    const onUp = (): void => {
+      clearWindow();
+      guard.endPointer();
+    };
+    const onCancel = (): void => {
+      clearWindow();
+      guard.cancelPointer();
+    };
+    win.addEventListener("pointerup", onUp);
+    win.addEventListener("pointercancel", onCancel);
+    detachWindow = () => {
+      win.removeEventListener("pointerup", onUp);
+      win.removeEventListener("pointercancel", onCancel);
+    };
+  });
+  slider.addEventListener("pointerup", () => {
+    clearWindow();
+    guard.endPointer();
+  });
+  slider.addEventListener("pointercancel", () => {
+    clearWindow();
+    guard.cancelPointer();
+  });
+}
+
 function normalize(name: string): string {
   return name.trim().toLowerCase();
 }

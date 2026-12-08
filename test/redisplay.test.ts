@@ -16,6 +16,9 @@ import {
   playbackMix,
   playerSnapshot,
   redisplayTab,
+  SLIDER_COMMIT_HOLD_MS,
+  SLIDER_POINTER_UP_GRACE_MS,
+  SliderGuard,
   supportsFeature,
   type PlayerSnapshot,
 } from "../src/redisplay";
@@ -432,5 +435,64 @@ describe("media player parity helpers", () => {
 
     const withoutPlayer = buildRedisplay(satellite({ media: {} }), undefined, 0, undefined, { canAddToLibrary: true });
     assert.equal(withoutPlayer.canAddToLibrary, false);
+  });
+});
+
+describe("SliderGuard", () => {
+  it("holds through pointer drag, pointerup-to-change gap, and pending commit round-trip", () => {
+    let clock = 1000;
+    const guard = new SliderGuard(() => clock);
+    assert.equal(guard.shouldHold(40), false);
+
+    // Active drag blocks incoming updates
+    guard.beginPointer();
+    assert.equal(guard.shouldHold(40), true);
+
+    // pointerup keeps holding during the grace window so change can read the dragged value
+    guard.endPointer();
+    clock += SLIDER_POINTER_UP_GRACE_MS - 1;
+    assert.equal(guard.shouldHold(40), true);
+
+    // change commits 75 and holds against stale HA state updates
+    guard.commit(75);
+    assert.equal(guard.shouldHold(40), true);
+    assert.equal(guard.shouldHold(null), true);
+
+    // Once HA catches up with the committed value, the hold releases immediately
+    assert.equal(guard.shouldHold(75), false);
+    assert.equal(guard.shouldHold(50), false);
+  });
+
+  it("expires the post-pointerup grace window when no change event fires", () => {
+    let clock = 2000;
+    const guard = new SliderGuard(() => clock);
+    guard.beginPointer();
+    guard.endPointer();
+    assert.equal(guard.shouldHold(40), true);
+    clock += SLIDER_POINTER_UP_GRACE_MS;
+    assert.equal(guard.shouldHold(40), false);
+  });
+
+  it("expires a pending commit after the hold timeout if HA never catches up", () => {
+    let clock = 5000;
+    const guard = new SliderGuard(() => clock);
+    guard.commit(80);
+    clock += SLIDER_COMMIT_HOLD_MS - 1;
+    assert.equal(guard.shouldHold(40), true);
+    clock += 1;
+    assert.equal(guard.shouldHold(40), false);
+  });
+
+  it("releases immediately on pointercancel and reset", () => {
+    const guard = new SliderGuard(() => 1000);
+    guard.beginPointer();
+    assert.equal(guard.shouldHold(40), true);
+    guard.cancelPointer();
+    assert.equal(guard.shouldHold(40), false);
+
+    guard.commit(60);
+    assert.equal(guard.shouldHold(40), true);
+    guard.reset();
+    assert.equal(guard.shouldHold(40), false);
   });
 });

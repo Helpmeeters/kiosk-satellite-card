@@ -1,6 +1,6 @@
 import { KioskRedisplay } from "./kiosk-redisplay";
 
-const RELEASE_MARKER = "kiosk-satellite-card@0.1.19";
+const RELEASE_MARKER = "kiosk-satellite-card@0.1.21";
 
 KioskRedisplay.releaseMarker = RELEASE_MARKER;
 

@@ -18,6 +18,7 @@ import {
   playbackMix,
   playerSnapshot,
   redisplayTab,
+  SliderGuard,
   type PlaybackMix,
   type PlayerSnapshot,
   type RedisplayView,
@@ -437,6 +438,7 @@ button.text {
 .volume input {
   width: 100%;
   accent-color: var(--primary-color);
+  touch-action: none;
 }
 .volume .value {
   min-width: 3.2em;
@@ -710,6 +712,7 @@ button.text {
   transform: rotate(-90deg);
   accent-color: var(--primary-color);
   cursor: pointer;
+  touch-action: none;
 }
 .rd-info-menu {
   width: min(360px, calc(100vw - 24px));
@@ -1185,6 +1188,7 @@ export class KioskRedisplay extends HTMLElement {
   private deviceKey?: string;
   private mix?: PlaybackMix;
   private dragId?: string;
+  private readonly rangeGuards = new Map<string, SliderGuard>();
   private clock = 0;
   private collapsed = false;
   private collapsedView?: CollapsedView;
@@ -1223,7 +1227,12 @@ export class KioskRedisplay extends HTMLElement {
   /** The user picked a tab after this card was bound, so a late read must not overwrite it. */
   private tabTouched = false;
   private readonly endDrag = (): void => {
-    this.dragId = undefined;
+    if (this.dragId === "seek") this.dragId = undefined;
+    for (const guard of this.rangeGuards.values()) guard.endPointer();
+  };
+  private readonly cancelDrag = (): void => {
+    if (this.dragId === "seek") this.dragId = undefined;
+    for (const guard of this.rangeGuards.values()) guard.cancelPointer();
   };
   private readonly onPointerDown = (event: Event): void => {
     const path = typeof event.composedPath === "function" ? event.composedPath() : [];
@@ -1277,7 +1286,7 @@ export class KioskRedisplay extends HTMLElement {
 
   connectedCallback(): void {
     window.addEventListener("pointerup", this.endDrag);
-    window.addEventListener("pointercancel", this.endDrag);
+    window.addEventListener("pointercancel", this.cancelDrag);
     window.addEventListener("pointerdown", this.onPointerDown);
     this.renderCard();
     this.clock = window.setInterval(() => this.advanceProgress(), 1000);
@@ -1285,7 +1294,7 @@ export class KioskRedisplay extends HTMLElement {
 
   disconnectedCallback(): void {
     window.removeEventListener("pointerup", this.endDrag);
-    window.removeEventListener("pointercancel", this.endDrag);
+    window.removeEventListener("pointercancel", this.cancelDrag);
     window.removeEventListener("pointerdown", this.onPointerDown);
     window.clearInterval(this.clock);
     this.clearFavoriteTimer();
@@ -1300,6 +1309,7 @@ export class KioskRedisplay extends HTMLElement {
     this.speakerIdStartToken += 1;
     this.speakerIdCalibrateToken += 1;
     this.dragId = undefined;
+    this.rangeGuards.clear();
   }
 
   private renderCard(): void {
@@ -1332,6 +1342,7 @@ export class KioskRedisplay extends HTMLElement {
       this.tab = "now";
       this.tabTouched = false;
       this.tabLoadKey = undefined;
+      this.rangeGuards.clear();
       this.collapsed = this.readCollapsedState(this.deviceId);
       this.pendingMiniIntercomMode = undefined;
       this.askToken += 1;
@@ -1550,15 +1561,26 @@ export class KioskRedisplay extends HTMLElement {
     slider.value = "0";
     slider.setAttribute("aria-label", "Volume");
     slider.addEventListener("pointerdown", () => {
-      this.dragId = "master-volume";
+      this.rangeGuard("master-volume").beginPointer();
+    });
+    slider.addEventListener("pointerup", () => {
+      this.rangeGuard("master-volume").endPointer();
+    });
+    slider.addEventListener("pointercancel", () => {
+      this.rangeGuard("master-volume").cancelPointer();
     });
     slider.addEventListener("input", () => {
       const max = Number(slider.max);
       this.setText("master-readout", formatVolumeReadout(Number(slider.value), Number.isFinite(max) ? max : 100));
     });
     slider.addEventListener("change", () => {
-      this.dragId = undefined;
-      this.commitMaster(Number(slider.value));
+      const value = Number(slider.value);
+      this.rangeGuard("master-volume").commit(value);
+      const max = Number(slider.max);
+      const readout = formatVolumeReadout(value, Number.isFinite(max) ? max : 100);
+      this.setText("master-readout", readout);
+      this.piece("master-trigger")?.setAttribute("aria-label", `Volume ${readout}`);
+      this.commitMaster(value);
     });
     slot.append(slider);
     menu.append(slot);
@@ -1886,14 +1908,22 @@ export class KioskRedisplay extends HTMLElement {
     slider.value = String(volume.value ?? volume.min);
     slider.setAttribute("aria-label", aria);
     slider.addEventListener("pointerdown", () => {
-      this.dragId = part;
+      this.rangeGuard(part).beginPointer();
+    });
+    slider.addEventListener("pointerup", () => {
+      this.rangeGuard(part).endPointer();
+    });
+    slider.addEventListener("pointercancel", () => {
+      this.rangeGuard(part).cancelPointer();
     });
     slider.addEventListener("input", () => {
       this.setText(readoutPart, formatVolumeReadout(Number(slider.value), volume.max));
     });
     slider.addEventListener("change", () => {
-      this.dragId = undefined;
-      commit(Number(slider.value));
+      const value = Number(slider.value);
+      this.rangeGuard(part).commit(value);
+      this.setText(readoutPart, formatVolumeReadout(value, volume.max));
+      commit(value);
     });
     const readout = document.createElement("span");
     readout.className = "value";
@@ -1969,6 +1999,15 @@ export class KioskRedisplay extends HTMLElement {
     this.paintRange("volume", "volume-readout", view.volume.value, view.volume.max);
   }
 
+  private rangeGuard(part: string): SliderGuard {
+    let guard = this.rangeGuards.get(part);
+    if (!guard) {
+      guard = new SliderGuard();
+      this.rangeGuards.set(part, guard);
+    }
+    return guard;
+  }
+
   private paintMix(): void {
     const host = this.piece("master");
     const volume = this.mix?.volume;
@@ -1977,27 +2016,31 @@ export class KioskRedisplay extends HTMLElement {
       this.setMenu("master", false);
       return;
     }
+    const held = this.rangeGuards.get("master-volume")?.shouldHold(volume.value) ?? false;
     const slider = this.piece("master-volume");
-    if (slider instanceof HTMLInputElement) {
+    if (!held && slider instanceof HTMLInputElement) {
       slider.min = String(volume.min);
       slider.max = String(volume.max);
       slider.step = String(volume.step);
     }
     if (volume.value === null) {
-      if (this.dragId !== "master-volume") {
+      if (!held) {
         this.setText("master-readout", "—");
         this.piece("master-trigger")?.setAttribute("aria-label", "Volume");
       }
       return;
     }
-    this.paintRange("master-volume", "master-readout", volume.value, volume.max);
-    if (this.dragId === "master-volume") return;
+    if (held) return;
+    if (slider instanceof HTMLInputElement && Number(slider.value) !== volume.value) {
+      slider.value = String(volume.value);
+    }
     const readout = formatVolumeReadout(volume.value, volume.max);
+    this.setText("master-readout", readout);
     this.piece("master-trigger")?.setAttribute("aria-label", `Volume ${readout}`);
   }
 
   private paintRange(part: string, readout: string, value: number | null, max: number): void {
-    if (this.dragId === part || value === null) return;
+    if (value === null || this.rangeGuards.get(part)?.shouldHold(value)) return;
     const slider = this.piece(part);
     if (slider instanceof HTMLInputElement && Number(slider.value) !== value) slider.value = String(value);
     this.setText(readout, formatVolumeReadout(value, max));
@@ -2390,7 +2433,10 @@ export class KioskRedisplay extends HTMLElement {
   ): Promise<unknown> {
     const hass = this._hass;
     if (!hass) return Promise.resolve(undefined);
-    return Promise.resolve(hass.callService(domain, service, data, target)).catch(() => undefined);
+    return Promise.resolve(hass.callService(domain, service, data, target, true)).catch((error) => {
+      console.error(`[kiosk-satellite-card] ${domain}.${service} failed`, { data, target, error });
+      return undefined;
+    });
   }
 
   private paintAlarms(): void {

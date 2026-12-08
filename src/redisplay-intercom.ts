@@ -1,5 +1,5 @@
 import type { SatelliteModel, SelectControl, SwitchControl, VolumeControl } from "./model";
-import { formatVolumeReadout, speakerMark } from "./redisplay";
+import { formatVolumeReadout, SliderGuard, speakerMark, wireSliderGuard } from "./redisplay";
 
 const ENABLED = "intercom enabled";
 const ANSWER_MODE = "intercom answer mode";
@@ -116,6 +116,7 @@ export const intercomCss = `
   width: 100%;
   min-width: 0;
   accent-color: var(--primary-color);
+  touch-action: none;
 }
 .rd-intercom-volume-value {
   min-width: 3.2em;
@@ -168,6 +169,16 @@ export const intercomCss = `
 `;
 
 const pendingModeFor = new WeakMap<HTMLElement, IntercomModeId>();
+const sliderGuards = new WeakMap<HTMLInputElement, SliderGuard>();
+
+function sliderGuardFor(slider: HTMLInputElement): SliderGuard {
+  let guard = sliderGuards.get(slider);
+  if (!guard) {
+    guard = new SliderGuard();
+    sliderGuards.set(slider, guard);
+  }
+  return guard;
+}
 
 interface IntercomBindings {
   view: IntercomView;
@@ -224,16 +235,23 @@ function paintIntercom(root: HTMLElement, view: IntercomView): void {
   const slider = root.querySelector(".rd-intercom-slider") as HTMLInputElement | null;
   const readout = root.querySelector(".rd-intercom-volume-value");
   if (slider) {
+    const guard = sliderGuardFor(slider);
     const volume = view.volume;
     if (volume) {
+      if (slider.dataset.entity && slider.dataset.entity !== volume.entityId) {
+        guard.reset();
+      }
       slider.disabled = false;
-      slider.min = String(volume.min);
-      slider.max = String(volume.max);
-      slider.step = String(volume.step);
-      slider.value = String(volume.value ?? volume.min);
-      slider.dataset.entity = volume.entityId;
-      if (readout) readout.textContent = volume.value === null ? "" : formatVolumeReadout(volume.value, volume.max);
+      if (!guard.shouldHold(volume.value)) {
+        slider.min = String(volume.min);
+        slider.max = String(volume.max);
+        slider.step = String(volume.step);
+        slider.value = String(volume.value ?? volume.min);
+        slider.dataset.entity = volume.entityId;
+        if (readout) readout.textContent = volume.value === null ? "" : formatVolumeReadout(volume.value, volume.max);
+      }
     } else {
+      guard.reset();
       slider.disabled = true;
       delete slider.dataset.entity;
       if (readout) readout.textContent = "—";
@@ -308,6 +326,8 @@ function volumeRow(parent: HTMLElement, volume: IntercomVolumeView | undefined):
   slider.disabled = !volume;
   if (volume) slider.dataset.entity = volume.entityId;
   slider.setAttribute("aria-label", "Intercom volume");
+  const guard = sliderGuardFor(slider);
+  wireSliderGuard(slider, guard);
   const readout = document.createElement("span");
   readout.className = "rd-intercom-volume-value";
   readout.textContent = volume ? (volume.value === null ? "" : formatVolumeReadout(volume.value, volume.max)) : "—";
@@ -320,7 +340,10 @@ function volumeRow(parent: HTMLElement, volume: IntercomVolumeView | undefined):
     const bindings = bindingsFor.get(parent);
     const current = bindings?.view.volume;
     if (!bindings || !current) return;
-    bindings.onVolume?.(current.entityId, Number(slider.value));
+    const value = Number(slider.value);
+    guard.commit(value);
+    readout.textContent = formatVolumeReadout(value, current.max);
+    bindings.onVolume?.(current.entityId, value);
   });
   row.append(speakerMark("rd-intercom-speaker"), slider, readout);
   return row;
