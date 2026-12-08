@@ -89,4 +89,5 @@ Displays alarms and timers in two columns:
 
 - **Volume slider**: Shown at the top for `Assistant volume`.
 - **Controls**: Wake word and assistant selects, **Stop word** alongside **Finished speaking detection**, and **Chimes** alongside **Noise gate** (plus wake word engine and sensitivity when present).
-- Displays `"No voice agent settings"` when the device has none of these entities.
+- **Assist Speaker ID** *(optional)*: Shown automatically when `sensor.speaker_id_last_speaker` exists in Home Assistant. Displays the most recent speaker (in both the header badge and Voice Agent panel), calibration status from `sensor.speaker_id_calibration`, and voiceprint enrollment controls using `select.speaker_id_person`, `select.speaker_id_satellite` (matched to this card's `assist_satellite` friendly name), `number.speaker_id_samples`, `button.speaker_id_start_enrollment`, `button.speaker_id_stop_enrollment`, and `sensor.speaker_id_enrollment`. Automatically calls `speaker_id.calibrate` (`{ apply: true }`) once when a completed enrollment transitions from `recording` to `idle` with recorded samples.
+- Displays `"No voice agent settings"` when the device has none of these entities and Assist Speaker ID is not installed.
